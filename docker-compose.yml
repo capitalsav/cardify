@@ -1,4 +1,16 @@
 services:
+  web:
+    build: ./frontend
+    ports:
+      - "3000:3000"
+    environment:
+      # Server-side calls from Next.js reach FastAPI over the Compose network
+      API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
   api:
     build: ./backend
     ports:
