@@ -8,6 +8,9 @@ from pwdlib.exceptions import UnknownHashError
 
 from app.config import settings
 
+# Name of the httpOnly cookie that carries the access token
+ACCESS_TOKEN_COOKIE = "access_token"
+
 # Argon2 with pwdlib's recommended parameters
 password_hash = PasswordHash.recommended()
 

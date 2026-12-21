@@ -7,16 +7,30 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+import app.routers.auth as auth_router
+from app.config import settings
 from app.models import User
-from app.security import verify_password
+from app.security import ACCESS_TOKEN_COOKIE, DUMMY_HASH, decode_access_token, verify_password
 
 REGISTER_URL = "/auth/register"
+LOGIN_URL = "/auth/login"
 EMAIL = "anna@example.com"
 PASSWORD = "correct horse battery"
+INVALID_CREDENTIALS = {"detail": "Invalid email or password"}
 
 
 def register(client: TestClient, email: str = EMAIL, password: str = PASSWORD):
     return client.post(REGISTER_URL, json={"email": email, "password": password})
+
+
+def login(client: TestClient, email: str = EMAIL, password: str = PASSWORD):
+    return client.post(LOGIN_URL, json={"email": email, "password": password})
+
+
+def cookie_attributes(set_cookie_header: str) -> set[str]:
+    """'access_token=abc; HttpOnly; Path=/' -> {'httponly', 'path=/'} (value left out)."""
+    _, *attributes = set_cookie_header.split(";")
+    return {attr.strip().lower() for attr in attributes}
 
 
 def count_users(db: Session) -> int:
@@ -133,3 +147,139 @@ def test_register_rejects_non_json_body(client: TestClient, db_session: Session)
 
     assert response.status_code == 422
     assert count_users(db_session) == 0
+
+
+# ======================= POST /auth/login =======================
+
+
+# ---- Success ----
+
+
+def test_login_returns_the_user(client: TestClient):
+    user_id = register(client).json()["id"]
+
+    response = login(client)
+
+    assert response.status_code == 200
+    assert response.json()["id"] == user_id
+    assert response.json()["email"] == EMAIL
+    assert "hashed_password" not in response.json()
+
+
+def test_login_sets_a_token_cookie_for_the_user(client: TestClient):
+    user_id = register(client).json()["id"]
+
+    response = login(client)
+
+    token = response.cookies.get(ACCESS_TOKEN_COOKIE)
+    assert token is not None
+    assert decode_access_token(token) == user_id
+    # The token travels only in the cookie, never in the body
+    assert token not in response.text
+
+
+def test_login_cookie_has_safe_attributes(client: TestClient):
+    register(client)
+
+    attributes = cookie_attributes(login(client).headers["set-cookie"])
+
+    assert "httponly" in attributes
+    assert "samesite=lax" in attributes
+    assert "path=/" in attributes
+    assert f"max-age={settings.access_token_expire_minutes * 60}" in attributes
+    assert "secure" not in attributes  # COOKIE_SECURE=false in tests
+
+
+def test_login_cookie_is_secure_when_enabled(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    register(client)
+    monkeypatch.setattr(settings, "cookie_secure", True)
+
+    attributes = cookie_attributes(login(client).headers["set-cookie"])
+
+    assert "secure" in attributes
+
+
+def test_login_accepts_email_in_any_case(client: TestClient):
+    register(client)
+
+    assert login(client, email="  ANNA@Example.com ").status_code == 200
+
+
+# ---- Failures: always the same 401, and no cookie ----
+
+
+@pytest.mark.parametrize(
+    ("email", "password"),
+    [(EMAIL, "wrong password"), ("nobody@example.com", PASSWORD)],
+    ids=["wrong-password", "unknown-email"],
+)
+def test_login_rejects_bad_credentials(client: TestClient, email: str, password: str):
+    register(client)
+
+    response = login(client, email=email, password=password)
+
+    assert response.status_code == 401
+    assert response.json() == INVALID_CREDENTIALS
+    assert "set-cookie" not in response.headers
+
+
+def test_login_rejects_inactive_user(client: TestClient, db_session: Session):
+    register(client)
+    user = get_user(db_session)
+    user.is_active = False
+    db_session.commit()
+
+    response = login(client)
+
+    assert response.status_code == 401
+    assert response.json() == INVALID_CREDENTIALS
+    assert "set-cookie" not in response.headers
+
+
+def test_login_rejects_user_without_password(client: TestClient, db_session: Session):
+    # e.g. a future user who signed up with Google only
+    db_session.add(User(email=EMAIL, hashed_password=None))
+    db_session.commit()
+
+    response = login(client, password="")
+
+    assert response.status_code == 401
+    assert response.json() == INVALID_CREDENTIALS
+
+
+def test_login_unknown_email_still_checks_a_password(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    """Timing protection: an unknown email costs one password check, like a known one."""
+    checked_hashes = []
+
+    def spy_verify_password(password, hashed):
+        checked_hashes.append(hashed)
+        return verify_password(password, hashed)
+
+    monkeypatch.setattr(auth_router, "verify_password", spy_verify_password)
+
+    login(client, email="nobody@example.com")
+
+    assert checked_hashes == [DUMMY_HASH]
+
+
+# ---- Invalid input ----
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"email": "not-an-email", "password": PASSWORD},
+        {"email": EMAIL, "password": "x" * 129},
+        {"email": EMAIL},
+        {"password": PASSWORD},
+        {},
+    ],
+    ids=["bad-email", "long-password", "no-password", "no-email", "empty"],
+)
+def test_login_rejects_invalid_input(client: TestClient, payload):
+    response = client.post(LOGIN_URL, json=payload)
+
+    assert response.status_code == 422
+    assert "set-cookie" not in response.headers

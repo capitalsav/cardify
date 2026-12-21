@@ -14,5 +14,9 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int
     jwt_algorithm: str = "HS256"
 
+    # Send the auth cookie over HTTPS only. Keep true in production; tests
+    # set COOKIE_SECURE=false because their client uses plain http://.
+    cookie_secure: bool = True
+
 
 settings = Settings()

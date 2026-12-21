@@ -2,21 +2,29 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db import get_db
 from app.models import User
-from app.schemas import UserCreate, UserRead
-from app.security import hash_password
+from app.schemas import UserCreate, UserLogin, UserRead
+from app.security import (
+    ACCESS_TOKEN_COOKIE,
+    DUMMY_HASH,
+    create_access_token,
+    hash_password,
+    verify_password,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 DbSession = Annotated[Session, Depends(get_db)]
 
 EMAIL_TAKEN = "Email already registered"
+INVALID_CREDENTIALS = "Invalid email or password"
 
 
 @router.post(
@@ -43,4 +51,35 @@ def register(data: UserCreate, db: DbSession) -> User:
 
     # Load the values Postgres filled in (id, is_active, created_at)
     db.refresh(user)
+    return user
+
+
+@router.post(
+    "/login",
+    response_model=UserRead,
+    responses={status.HTTP_401_UNAUTHORIZED: {"description": INVALID_CREDENTIALS}},
+)
+def login(data: UserLogin, response: Response, db: DbSession) -> User:
+    """Check the credentials and set the access token as an httpOnly cookie."""
+    user = db.scalar(select(User).where(User.email == data.email))
+
+    # Always run one password check, even for an unknown email or a user
+    # without a password, so the response time doesn't reveal which emails
+    # are registered.
+    stored_hash = user.hashed_password if user is not None else None
+    password_ok = verify_password(data.password, stored_hash or DUMMY_HASH)
+
+    # One error for every failure, so the answer doesn't reveal which part was wrong
+    if user is None or stored_hash is None or not password_ok or not user.is_active:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
+
+    response.set_cookie(
+        key=ACCESS_TOKEN_COOKIE,
+        value=create_access_token(user.id),
+        max_age=settings.access_token_expire_minutes * 60,
+        httponly=True,  # JavaScript can't read it, so XSS can't steal it
+        secure=settings.cookie_secure,  # HTTPS only (except in tests)
+        samesite="lax",  # not sent on cross-site POSTs, which blocks CSRF
+        path="/",
+    )
     return user
