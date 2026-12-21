@@ -1,0 +1,4 @@
+# Development and test dependencies. Includes everything the app needs at runtime.
+-r requirements.txt
+
+pytest>=8.0
