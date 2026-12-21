@@ -10,13 +10,21 @@ from sqlalchemy.orm import Session
 import app.routers.auth as auth_router
 from app.config import settings
 from app.models import User
-from app.security import ACCESS_TOKEN_COOKIE, DUMMY_HASH, decode_access_token, verify_password
+from app.security import (
+    ACCESS_TOKEN_COOKIE,
+    DUMMY_HASH,
+    create_access_token,
+    decode_access_token,
+    verify_password,
+)
 
 REGISTER_URL = "/auth/register"
 LOGIN_URL = "/auth/login"
+ME_URL = "/auth/me"
 EMAIL = "anna@example.com"
 PASSWORD = "correct horse battery"
 INVALID_CREDENTIALS = {"detail": "Invalid email or password"}
+NOT_AUTHENTICATED = {"detail": "Not authenticated"}
 
 
 def register(client: TestClient, email: str = EMAIL, password: str = PASSWORD):
@@ -283,3 +291,90 @@ def test_login_rejects_invalid_input(client: TestClient, payload):
 
     assert response.status_code == 422
     assert "set-cookie" not in response.headers
+
+
+# ======================= GET /auth/me =======================
+
+
+def test_me_returns_the_logged_in_user(client: TestClient):
+    user_id = register(client).json()["id"]
+    login(client)  # TestClient keeps the cookie, like a browser
+
+    response = client.get(ME_URL)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"id", "email", "is_active", "created_at"}
+    assert body["id"] == user_id
+    assert body["email"] == EMAIL
+
+
+def test_me_never_returns_the_hash_or_the_token(client: TestClient):
+    register(client)
+    token = login(client).cookies[ACCESS_TOKEN_COOKIE]
+
+    response = client.get(ME_URL)
+
+    assert "hashed_password" not in response.json()
+    assert "argon2" not in response.text
+    assert token not in response.text
+
+
+def test_me_accepts_a_valid_cookie_on_its_own(client: TestClient):
+    # Only the cookie counts: a valid token works without calling /login first
+    user_id = register(client).json()["id"]
+    client.cookies.set(ACCESS_TOKEN_COOKIE, create_access_token(user_id))
+
+    assert client.get(ME_URL).json()["id"] == user_id
+
+
+def test_me_without_login_is_rejected(client: TestClient):
+    register(client)  # the user exists, but nobody logged in
+
+    response = client.get(ME_URL)
+
+    assert response.status_code == 401
+    assert response.json() == NOT_AUTHENTICATED
+
+
+def test_me_with_garbage_cookie_is_rejected(client: TestClient):
+    client.cookies.set(ACCESS_TOKEN_COOKIE, "not-a-token")
+
+    response = client.get(ME_URL)
+
+    assert response.status_code == 401
+    assert response.json() == NOT_AUTHENTICATED
+
+
+def test_me_with_tampered_cookie_is_rejected(client: TestClient):
+    register(client)
+    token = login(client).cookies[ACCESS_TOKEN_COOKIE]
+    # Break the signature: change its first character. (Not the last one: in
+    # base64 the last character can carry unused bits, so changing it may
+    # leave the decoded signature the same.)
+    header, payload, signature = token.split(".")
+    new_first = "A" if signature[0] != "A" else "B"
+    tampered = f"{header}.{payload}.{new_first}{signature[1:]}"
+    client.cookies.clear()  # remove the login cookie, so only the tampered one is sent
+    client.cookies.set(ACCESS_TOKEN_COOKIE, tampered)
+
+    response = client.get(ME_URL)
+
+    assert response.status_code == 401
+    assert response.json() == NOT_AUTHENTICATED
+
+
+def test_me_rejects_user_deactivated_after_login(client: TestClient, db_session: Session):
+    register(client)
+    login(client)
+    assert client.get(ME_URL).status_code == 200
+
+    user = get_user(db_session)
+    user.is_active = False
+    db_session.commit()
+
+    # Same valid cookie, but the account is no longer active
+    response = client.get(ME_URL)
+
+    assert response.status_code == 401
+    assert response.json() == NOT_AUTHENTICATED

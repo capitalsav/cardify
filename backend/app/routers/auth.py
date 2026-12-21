@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
-from app.dependencies import DbSession
+from app.dependencies import NOT_AUTHENTICATED, CurrentUser, DbSession
 from app.models import User
 from app.schemas import UserCreate, UserLogin, UserRead
 from app.security import (
@@ -77,4 +77,14 @@ def login(data: UserLogin, response: Response, db: DbSession) -> User:
         samesite="lax",  # not sent on cross-site POSTs, which blocks CSRF
         path="/",
     )
+    return user
+
+
+@router.get(
+    "/me",
+    response_model=UserRead,
+    responses={status.HTTP_401_UNAUTHORIZED: {"description": NOT_AUTHENTICATED}},
+)
+def me(user: CurrentUser) -> User:
+    """The logged-in user. The frontend can't read the httpOnly cookie, so it asks here."""
     return user
