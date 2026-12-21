@@ -121,3 +121,29 @@ def db_session(test_database: None) -> Iterator[Session]:
         finally:
             session.close()
             transaction.rollback()
+
+
+# ---- API client ----
+
+
+@pytest.fixture
+def client(db_session: Session) -> Iterator["TestClient"]:
+    """An HTTP client for the app whose endpoints use the test session.
+
+    Overriding get_db makes every endpoint read and write through db_session,
+    so whatever a request changes is rolled back after the test.
+    """
+    from fastapi.testclient import TestClient
+
+    from app.db import get_db
+    from app.main import app
+
+    def override_get_db() -> Iterator[Session]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.pop(get_db, None)
