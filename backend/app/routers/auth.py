@@ -1,14 +1,11 @@
 """Authentication endpoints: /auth/..."""
 
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.db import get_db
+from app.dependencies import DbSession
 from app.models import User
 from app.schemas import UserCreate, UserLogin, UserRead
 from app.security import (
@@ -20,8 +17,6 @@ from app.security import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-
-DbSession = Annotated[Session, Depends(get_db)]
 
 EMAIL_TAKEN = "Email already registered"
 INVALID_CREDENTIALS = "Invalid email or password"
