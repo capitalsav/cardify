@@ -12,7 +12,9 @@ import app.models  # noqa: E402, F401
 
 config = context.config
 
-if config.config_file_name is not None:
+# Callers like the test suite set configure_logger=False, so running
+# migrations doesn't replace their logging setup with alembic.ini's.
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name)
 
 # Metadata that `alembic revision --autogenerate` compares against the database

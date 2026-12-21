@@ -6,11 +6,21 @@ ones that docker-compose passes in.
 """
 
 import os
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
-from sqlalchemy.engine import make_url
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.orm import Session
+
+# Note: nothing from `app` is imported at module level. The app reads its
+# settings on first import, which must happen after the overrides below.
 
 TEST_DB_SUFFIX = "_test"
+BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
 def _test_database_url() -> str:
@@ -53,3 +63,61 @@ if not _test_db_name.endswith(TEST_DB_SUFFIX):
 def pytest_report_header() -> str:
     """Show which database the tests use at the top of every test run."""
     return f"test database: {_test_db_name}"
+
+
+# ---- Test database ----
+
+
+def _recreate_database(url: URL) -> None:
+    """Drop and create the test database, connected to the 'postgres' maintenance DB."""
+    name = url.database
+    # Checked again right before the DROP: this must never hit a non-test database.
+    assert name.endswith(TEST_DB_SUFFIX), f"refusing to drop database '{name}'"
+
+    # CREATE/DROP DATABASE can't run inside a transaction, hence AUTOCOMMIT.
+    admin_engine = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    try:
+        with admin_engine.connect() as conn:
+            quoted = conn.dialect.identifier_preparer.quote(name)
+            # WITH (FORCE) closes leftover connections, e.g. from a crashed test run
+            conn.execute(text(f"DROP DATABASE IF EXISTS {quoted} WITH (FORCE)"))
+            conn.execute(text(f"CREATE DATABASE {quoted}"))
+    finally:
+        admin_engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def alembic_config() -> Config:
+    """Alembic config for the test run (logging left to pytest)."""
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.attributes["configure_logger"] = False
+    return config
+
+
+@pytest.fixture(scope="session")
+def test_database(alembic_config: Config) -> None:
+    """A fresh test database with all migrations applied. Runs once per test run,
+    and only if some test needs the database."""
+    _recreate_database(make_url(os.environ["DATABASE_URL"]))
+    # Same migrations as development, so a broken migration fails the tests
+    command.upgrade(alembic_config, "head")
+
+
+@pytest.fixture
+def db_session(test_database: None) -> Iterator[Session]:
+    """A session whose changes are rolled back after the test.
+
+    Each test runs inside one outer transaction. The session joins it with
+    savepoints, so even session.commit() in the code under test doesn't end
+    it, and the final rollback undoes everything.
+    """
+    from app.db import SessionLocal, engine
+
+    with engine.connect() as connection:
+        transaction = connection.begin()
+        session = SessionLocal(bind=connection, join_transaction_mode="create_savepoint")
+        try:
+            yield session
+        finally:
+            session.close()
+            transaction.rollback()
