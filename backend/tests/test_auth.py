@@ -21,6 +21,7 @@ from app.security import (
 REGISTER_URL = "/auth/register"
 LOGIN_URL = "/auth/login"
 ME_URL = "/auth/me"
+LOGOUT_URL = "/auth/logout"
 EMAIL = "anna@example.com"
 PASSWORD = "correct horse battery"
 INVALID_CREDENTIALS = {"detail": "Invalid email or password"}
@@ -378,3 +379,53 @@ def test_me_rejects_user_deactivated_after_login(client: TestClient, db_session:
 
     assert response.status_code == 401
     assert response.json() == NOT_AUTHENTICATED
+
+
+# ======================= POST /auth/logout =======================
+
+
+def test_logout_ends_the_session(client: TestClient):
+    register(client)
+    login(client)
+    assert client.get(ME_URL).status_code == 200
+
+    response = client.post(LOGOUT_URL)
+
+    assert response.status_code == 204
+    assert response.content == b""
+    # TestClient dropped the cookie, like a browser would
+    assert ACCESS_TOKEN_COOKIE not in client.cookies
+    assert client.get(ME_URL).status_code == 401
+
+
+def test_logout_deletes_the_cookie_with_matching_attributes(client: TestClient):
+    register(client)
+    login(client)
+
+    set_cookie = client.post(LOGOUT_URL).headers["set-cookie"]
+    attributes = cookie_attributes(set_cookie)
+
+    assert set_cookie.startswith(f"{ACCESS_TOKEN_COOKIE}=")
+    assert "max-age=0" in attributes  # "delete this cookie now"
+    # Same attributes as at login, so the browser replaces the right cookie
+    assert "path=/" in attributes
+    assert "httponly" in attributes
+    assert "samesite=lax" in attributes
+
+
+def test_logout_without_login_is_fine(client: TestClient):
+    # Safe to repeat: no cookie, or an expired one, still gets 204
+    assert client.post(LOGOUT_URL).status_code == 204
+
+
+def test_logout_twice_is_fine(client: TestClient):
+    register(client)
+    login(client)
+
+    assert client.post(LOGOUT_URL).status_code == 204
+    assert client.post(LOGOUT_URL).status_code == 204
+
+
+def test_logout_requires_post(client: TestClient):
+    # A GET could be triggered by any page (e.g. <img src=".../logout">)
+    assert client.get(LOGOUT_URL).status_code == 405

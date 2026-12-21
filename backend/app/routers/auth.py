@@ -88,3 +88,20 @@ def login(data: UserLogin, response: Response, db: DbSession) -> User:
 def me(user: CurrentUser) -> User:
     """The logged-in user. The frontend can't read the httpOnly cookie, so it asks here."""
     return user
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(response: Response) -> None:
+    """Tell the browser to delete the access token cookie.
+
+    Doesn't require login, so it's safe to repeat (e.g. with an expired token).
+    The token itself stays valid until it expires; logout removes the browser's copy.
+    """
+    response.delete_cookie(
+        key=ACCESS_TOKEN_COOKIE,
+        # Must match the attributes set at login, or the browser keeps the cookie
+        path="/",
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+    )
