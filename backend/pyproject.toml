@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+# Where pytest looks for tests
+testpaths = ["tests"]
+# Lets tests `import app` from the backend/ directory
+pythonpath = ["."]
+# Print a short summary of skipped and failed tests at the end
+addopts = "-ra"

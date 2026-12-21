@@ -1,0 +1,7 @@
+# Development and test dependencies. Includes everything the app needs at runtime.
+-r requirements.txt
+
+pytest>=8.0
+# Needed by FastAPI's TestClient for endpoint tests (Starlette now prefers
+# httpx2, the successor of httpx, and warns when it falls back to httpx)
+httpx2

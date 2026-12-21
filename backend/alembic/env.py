@@ -6,12 +6,15 @@ from sqlalchemy import create_engine, pool
 from app.config import settings
 from app.db import Base
 
-# Import model modules here so autogenerate can see their tables, e.g.:
-# import app.models  # noqa: F401
+# Registers every model on Base.metadata so autogenerate can see their tables
+# (app/models/__init__.py imports them all).
+import app.models  # noqa: E402, F401
 
 config = context.config
 
-if config.config_file_name is not None:
+# Callers like the test suite set configure_logger=False, so running
+# migrations doesn't replace their logging setup with alembic.ini's.
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name)
 
 # Metadata that `alembic revision --autogenerate` compares against the database
