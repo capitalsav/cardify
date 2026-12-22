@@ -1,0 +1,192 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { register } from "./auth";
+
+// As in dal.test.ts, only the edges are faked: cookies(), redirect() and the
+// network. The real validation, api.ts and session.ts run in between.
+const cookieStore = vi.hoisted(() => ({ set: vi.fn() }));
+
+vi.mock("next/headers", () => ({
+  cookies: async () => cookieStore,
+}));
+
+// Like the real redirect(), this throws, so the action stops there
+const redirect = vi.hoisted(() =>
+  vi.fn((url: string): never => {
+    throw new Error(`NEXT_REDIRECT ${url}`);
+  }),
+);
+
+vi.mock("next/navigation", () => ({ redirect }));
+
+const fetchMock = vi.fn<typeof fetch>();
+
+const EMAIL = "anna@example.com";
+const PASSWORD = "correct horse";
+const LOGIN_COOKIE = "access_token=abc.def.ghi; HttpOnly; Max-Age=1800; Path=/; SameSite=lax; Secure";
+
+beforeEach(() => {
+  cookieStore.set.mockReset();
+  redirect.mockClear();
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubEnv("API_URL", "http://api.test");
+  vi.stubEnv("COOKIE_SECURE", undefined);
+  // The action logs unexpected errors; keep the test output clean
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+/** A submitted form, as the browser sends it. */
+function form(fields: Record<string, string>): FormData {
+  const data = new FormData();
+  for (const [name, value] of Object.entries(fields)) {
+    data.set(name, value);
+  }
+  return data;
+}
+
+function jsonResponse(body: unknown, status: number, headers: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", ...headers },
+  });
+}
+
+const REGISTERED = () =>
+  jsonResponse({ id: 1, email: EMAIL, is_active: true, created_at: "2026-12-22T10:15:00Z" }, 201);
+const LOGGED_IN = () =>
+  jsonResponse({ id: 1, email: EMAIL, is_active: true, created_at: "2026-12-22T10:15:00Z" }, 200, {
+    "Set-Cookie": LOGIN_COOKIE,
+  });
+
+/** Make the fake API answer each path with the given response (or error). */
+function apiAnswers(routes: Record<string, () => Response | Promise<never>>) {
+  fetchMock.mockImplementation(async (input) => {
+    const path = new URL(String(input)).pathname;
+    const answer = routes[path];
+    if (!answer) {
+      throw new Error(`unexpected API call: ${path}`);
+    }
+    return answer();
+  });
+}
+
+/** The paths and JSON bodies of all API calls, in order. */
+function apiCalls() {
+  return fetchMock.mock.calls.map(([input, init]) => ({
+    path: new URL(String(input)).pathname,
+    body: JSON.parse(String(init?.body)),
+  }));
+}
+
+describe("register", () => {
+  it("creates the account, logs in, sets the cookie and goes to /dashboard", async () => {
+    apiAnswers({ "/auth/register": REGISTERED, "/auth/login": LOGGED_IN });
+
+    await expect(register(undefined, form({ email: EMAIL, password: PASSWORD }))).rejects.toThrow(
+      "NEXT_REDIRECT /dashboard",
+    );
+
+    expect(apiCalls()).toEqual([
+      { path: "/auth/register", body: { email: EMAIL, password: PASSWORD } },
+      { path: "/auth/login", body: { email: EMAIL, password: PASSWORD } },
+    ]);
+    expect(cookieStore.set).toHaveBeenCalledWith(
+      "access_token",
+      "abc.def.ghi",
+      expect.objectContaining({ httpOnly: true, maxAge: 1800 }),
+    );
+    expect(redirect).toHaveBeenCalledExactlyOnceWith("/dashboard");
+  });
+
+  it("sends the email trimmed and lowercased", async () => {
+    apiAnswers({ "/auth/register": REGISTERED, "/auth/login": LOGGED_IN });
+
+    await register(undefined, form({ email: "  Anna@Example.COM ", password: PASSWORD })).catch(
+      () => {},
+    );
+
+    expect(apiCalls().map((call) => call.body.email)).toEqual([EMAIL, EMAIL]);
+  });
+
+  it("returns field errors without calling the API when the form is invalid", async () => {
+    const state = await register(undefined, form({ email: "not-an-email", password: "short" }));
+
+    expect(state).toEqual({
+      email: "not-an-email",
+      fieldErrors: {
+        email: ["Enter a valid email address"],
+        password: ["Use at least 8 characters"],
+      },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("reports missing fields", async () => {
+    const state = await register(undefined, new FormData());
+
+    expect(state).toEqual({
+      email: "",
+      fieldErrors: { email: ["Enter your email"], password: ["Enter a password"] },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the API's message under the email field when it is taken (409)", async () => {
+    apiAnswers({
+      "/auth/register": () => jsonResponse({ detail: "Email already registered" }, 409),
+    });
+
+    const state = await register(undefined, form({ email: EMAIL, password: PASSWORD }));
+
+    expect(state).toEqual({ email: EMAIL, fieldErrors: { email: ["Email already registered"] } });
+    expect(apiCalls().map((call) => call.path)).toEqual(["/auth/register"]);
+    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the API answers 500", () => jsonResponse({ detail: "Internal Server Error" }, 500)],
+    ["the API can't be reached", () => Promise.reject(new TypeError("fetch failed"))],
+  ])("shows a generic error when %s", async (_case, answer) => {
+    apiAnswers({ "/auth/register": answer });
+
+    const state = await register(undefined, form({ email: EMAIL, password: PASSWORD }));
+
+    expect(state).toEqual({ email: EMAIL, formError: "Something went wrong. Please try again." });
+    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the login call fails", () => jsonResponse({ detail: "Internal Server Error" }, 500)],
+    ["the login response has no cookie", () => jsonResponse({}, 200)],
+  ])("sends the user to /login when %s: the account exists", async (_case, loginAnswer) => {
+    apiAnswers({ "/auth/register": REGISTERED, "/auth/login": loginAnswer });
+
+    await expect(register(undefined, form({ email: EMAIL, password: PASSWORD }))).rejects.toThrow(
+      "NEXT_REDIRECT /login",
+    );
+
+    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(redirect).toHaveBeenCalledExactlyOnceWith("/login");
+  });
+
+  it.each([
+    ["a validation error", "bad-email", null],
+    ["a taken email", EMAIL, () => jsonResponse({ detail: "Email already registered" }, 409)],
+    ["an API error", EMAIL, () => jsonResponse({}, 500)],
+  ])("never returns the password in the form state (%s)", async (_case, email, registerAnswer) => {
+    if (registerAnswer) {
+      apiAnswers({ "/auth/register": registerAnswer });
+    }
+    const secret = "my secret password";
+
+    const state = await register(undefined, form({ email, password: secret }));
+
+    expect(state).toBeDefined();
+    expect(JSON.stringify(state)).not.toContain(secret);
+  });
+});
