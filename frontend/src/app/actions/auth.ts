@@ -1,0 +1,75 @@
+"use server";
+// Server Actions for the auth forms. They run on the Next.js server; the
+// browser only sends the form fields and gets back AuthFormState or a redirect.
+
+import { redirect } from "next/navigation";
+import * as z from "zod";
+
+import { ApiError, apiFetch } from "@/lib/api";
+import { setAuthCookie } from "@/lib/session";
+import { RegisterSchema } from "@/lib/validation/auth";
+
+/** What an auth form shows after a failed submit (useActionState's state). */
+export type AuthFormState =
+  | {
+      /** Messages under each field */
+      fieldErrors?: { email?: string[]; password?: string[] };
+      /** A message for the whole form */
+      formError?: string;
+      /**
+       * The submitted email, to fill the field again: React clears the form
+       * after an action. Never the password.
+       */
+      email?: string;
+    }
+  | undefined;
+
+const GENERIC_ERROR = "Something went wrong. Please try again.";
+
+/**
+ * Create an account, log it in and go to /dashboard.
+ *
+ * Steps: validate the form, POST /auth/register, POST /auth/login, copy the
+ * token cookie to the browser. If registration worked but the login didn't,
+ * the account exists, so the user is sent to /login to log in themselves.
+ */
+export async function register(
+  _previousState: AuthFormState,
+  formData: FormData,
+): Promise<AuthFormState> {
+  const submittedEmail = formData.get("email");
+  const email = typeof submittedEmail === "string" ? submittedEmail : "";
+
+  // 1. Validate with the backend's rules, before calling the API
+  const parsed = RegisterSchema.safeParse({
+    email: formData.get("email"),
+    password: formData.get("password"),
+  });
+  if (!parsed.success) {
+    return { email, fieldErrors: z.flattenError(parsed.error).fieldErrors };
+  }
+
+  // 2. Create the account
+  try {
+    await apiFetch("/auth/register", { method: "POST", json: parsed.data });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) {
+      return { email, fieldErrors: { email: [error.message] } };
+    }
+    console.error("Registration failed:", error);
+    return { email, formError: GENERIC_ERROR };
+  }
+
+  // 3. Log in. The register endpoint sets no cookie, so this is a second call.
+  let loggedIn = false;
+  try {
+    const response = await apiFetch("/auth/login", { method: "POST", json: parsed.data });
+    await setAuthCookie(response);
+    loggedIn = true;
+  } catch (error) {
+    console.error("Login after registration failed:", error);
+  }
+
+  // Outside try/catch: redirect() works by throwing, and catch would swallow it
+  redirect(loggedIn ? "/dashboard" : "/login");
+}
