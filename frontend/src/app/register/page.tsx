@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import {
   Card,
@@ -10,7 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { getCurrentUser } from "@/lib/dal";
+import { RedirectIfLoggedIn } from "@/components/redirect-if-logged-in";
 import { RegisterForm } from "./register-form";
 
 export const metadata: Metadata = {
@@ -50,14 +49,4 @@ export default function RegisterPage() {
       </Card>
     </main>
   );
-}
-
-// Logged-in users don't need this page. Only a real user from /auth/me counts,
-// not just the presence of a cookie, so an expired cookie doesn't lock anyone out.
-async function RedirectIfLoggedIn() {
-  const user = await getCurrentUser();
-  if (user) {
-    redirect("/dashboard");
-  }
-  return null;
 }

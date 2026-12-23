@@ -5,6 +5,7 @@
 import { useActionState } from "react";
 
 import { register } from "@/app/actions/auth";
+import { FieldError } from "@/components/field-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -69,16 +70,5 @@ export function RegisterForm() {
         {pending ? "Creating account…" : "Create account"}
       </Button>
     </form>
-  );
-}
-
-function FieldError({ id, messages }: { id: string; messages?: string[] }) {
-  if (!messages?.length) {
-    return null;
-  }
-  return (
-    <p id={id} role="alert" className="text-sm text-destructive">
-      {messages.join(" ")}
-    </p>
   );
 }
