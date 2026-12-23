@@ -32,11 +32,15 @@ docker compose run --rm -v "$PWD/backend:/app" api alembic check   # models matc
 
 `docker compose exec api ...` runs in the long-lived container, whose code is baked into the image: after adding a migration or code, it only sees the change after `docker compose up --build -d api`.
 
-Frontend (Node 26 locally; `npm` only):
+Frontend (Node 26 locally; `npm` only). Copy `frontend/.env.example` to `frontend/.env.local` for `npm run dev` (`API_URL=http://localhost:8000`):
 
 ```bash
 cd frontend && npm run dev     # or: npm run lint / npm run build
+npm test                       # Vitest unit tests (npm run test:watch to re-run on save)
+npx tsc --noEmit               # type check
 ```
+
+`docker compose up` also starts `web` on :3000, so `npm run dev` moves to :3001 unless you `docker compose stop web`. `npm run build` downloads Google Fonts, so it needs network access.
 
 There is no backend linter or formatter configured.
 
@@ -57,6 +61,21 @@ There is no backend linter or formatter configured.
 - `routers/`: one `APIRouter` per area, mounted in `main.py`.
 - `security.py`: Argon2 hashing (pwdlib) and HS256 JWTs (PyJWT).
 
+### Frontend (`frontend/src/`)
+
+- The browser only talks to Next.js. Server Actions and Server Components call FastAPI server-side at `API_URL`; Next copies FastAPI's `access_token` cookie to the browser on login and deletes it on logout.
+- `lib/` (server-only modules import `"server-only"`):
+  - `api.ts`: `apiFetch` (no-store, 10 s timeout, throws `ApiError` with the API's `detail`).
+  - `session.ts`: reads, copies and deletes the token cookie; `COOKIE_SECURE` is parsed like the backend's.
+  - `dal.ts`: `getCurrentUser()` (asks `GET /auth/me`, cached per render; 401 → null) and `requireUser()` (redirects to `/login`).
+  - `validation/`: zod schemas mirroring the backend's rules.
+  - `types/`: one module per API resource.
+- `app/actions/auth.ts`: `register`, `login`, `logout` Server Actions. Forms use `useActionState`; the action returns the email (never the password) so the field can be refilled.
+- Cache Components is on: anything reading cookies (e.g. `getCurrentUser`) must sit inside `<Suspense>`, and `redirect()` must be called outside `try`.
+- `proxy.ts` (must live in `src/`) only does an optimistic check: no cookie on `/dashboard/*` → `/login`. It must never redirect away from `/login` or `/register` based on the cookie (an expired cookie would loop); those pages redirect real users via `RedirectIfLoggedIn`.
+- UI: Tailwind v4 through the `@tailwindcss/turbopack` loader (no PostCSS) and shadcn/ui (`radix-nova`). Add components with `npx shadcn@latest add <name>` from `frontend/`; files in `components/ui/` are generated, so leave their style as is. `shadcn init` can rewrite `globals.css`: the `@theme inline` fonts must point at `--font-geist-sans` / `--font-geist-mono` from `layout.tsx`.
+- Unit tests: Vitest in the node environment, `src/**/*.test.ts` next to the code. `server-only` is aliased to its empty module. Fake only the edges (`next/headers`, `next/navigation`, `fetch`) and let the real `api`/`session`/validation code run between them.
+
 ### Auth flow
 
 - Login sets the JWT in an **httpOnly cookie** `access_token` (`SameSite=Lax`, `Secure` unless `COOKIE_SECURE=false`). There is no Bearer-token flow; the frontend can't read the token and calls `GET /auth/me` to learn who is logged in.
@@ -64,6 +83,7 @@ There is no backend linter or formatter configured.
 - Login returns one 401 `"Invalid email or password"` for every failure and always runs exactly one password check (against `DUMMY_HASH` for unknown emails), so neither the message nor timing reveals registered emails. Keep both properties when changing login.
 - Emails are trimmed and lowercased by the `NormalizedEmail` schema type, so lookups compare normalized values. `users.hashed_password` is nullable for planned external sign-in (e.g. Google).
 - Logout only deletes the browser cookie (attributes must match those set at login); tokens are not revoked server-side.
+- Since logout doesn't revoke tokens, a stolen cookie works until it expires. The frontend's logout still calls `POST /auth/logout` (best-effort) so server-side revocation can be added later without frontend changes.
 
 ### Tests (`backend/tests/`)
 
@@ -76,3 +96,6 @@ There is no backend linter or formatter configured.
 - The maintainer writes and applies Alembic migrations themselves; don't generate migration files unless asked. A model change must match its migration exactly (`alembic check` should report no changes).
 - Branches: `feature/<name>` off `development`, merged into `development` via pull request.
 - `frontend/AGENTS.md` applies to frontend work: this Next.js version (16.5) differs from older ones, so read the bundled docs in `frontend/node_modules/next/dist/docs/` before writing frontend code.
+- The root `.gitignore` is a Python template whose `lib/` rule would hide `frontend/src/lib/`; it's re-included with `!frontend/src/lib/`. Check `git status` when adding new top-level folder names.
+- The maintainer runs `npm install` / `npx` commands that change dependencies themselves; suggest the exact commands instead of running them.
+- Work in small steps (one file or one feature at a time) and wait for approval before the next; the maintainer commits, so suggest commit messages.
