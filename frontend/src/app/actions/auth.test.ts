@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { login, register } from "./auth";
+import { login, logout, register } from "./auth";
 
 // As in dal.test.ts, only the edges are faked: cookies(), redirect() and the
 // network. The real validation, api.ts and session.ts run in between.
-const cookieStore = vi.hoisted(() => ({ set: vi.fn() }));
+const cookieStore = vi.hoisted(() => ({
+  get: vi.fn<(name: string) => { name: string; value: string } | undefined>(),
+  set: vi.fn(),
+  delete: vi.fn(),
+}));
 
 vi.mock("next/headers", () => ({
   cookies: async () => cookieStore,
@@ -26,7 +30,10 @@ const PASSWORD = "correct horse";
 const LOGIN_COOKIE = "access_token=abc.def.ghi; HttpOnly; Max-Age=1800; Path=/; SameSite=lax; Secure";
 
 beforeEach(() => {
+  // No cookie in the request unless a test adds one
+  cookieStore.get.mockReset();
   cookieStore.set.mockReset();
+  cookieStore.delete.mockReset();
   redirect.mockClear();
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
@@ -292,5 +299,60 @@ describe("login", () => {
 
     expect(state).toBeDefined();
     expect(JSON.stringify(state)).not.toContain(secret);
+  });
+});
+
+describe("logout", () => {
+  const TOKEN = "abc.def.ghi";
+  const LOGGED_OUT = () => new Response(null, { status: 204 });
+
+  /** The request carries the access_token cookie. */
+  function loggedIn() {
+    cookieStore.get.mockImplementation((name) =>
+      name === "access_token" ? { name, value: TOKEN } : undefined,
+    );
+  }
+
+  /** The cookie must be deleted with the attributes it was set with. */
+  function expectCookieDeleted() {
+    expect(cookieStore.delete).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: "access_token", path: "/", httpOnly: true, sameSite: "lax" }),
+    );
+  }
+
+  it("tells the API, deletes the cookie and goes to /login", async () => {
+    loggedIn();
+    apiAnswers({ "/auth/logout": LOGGED_OUT });
+
+    await expect(logout()).rejects.toThrow("NEXT_REDIRECT /login");
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [input, init] = fetchMock.mock.calls[0];
+    expect(new URL(String(input)).pathname).toBe("/auth/logout");
+    expect(init?.method).toBe("POST");
+    expect(new Headers(init?.headers).get("Cookie")).toBe(`access_token=${TOKEN}`);
+    expectCookieDeleted();
+    expect(redirect).toHaveBeenCalledExactlyOnceWith("/login");
+  });
+
+  it("skips the API without a cookie, but still clears and redirects", async () => {
+    await expect(logout()).rejects.toThrow("NEXT_REDIRECT /login");
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expectCookieDeleted();
+  });
+
+  it.each([
+    ["the API answers 500", () => jsonResponse({ detail: "Internal Server Error" }, 500)],
+    ["the API can't be reached", () => Promise.reject(new TypeError("fetch failed"))],
+  ])("still logs the user out when %s", async (_case, answer) => {
+    loggedIn();
+    apiAnswers({ "/auth/logout": answer });
+
+    await expect(logout()).rejects.toThrow("NEXT_REDIRECT /login");
+
+    expectCookieDeleted();
+    expect(redirect).toHaveBeenCalledExactlyOnceWith("/login");
+    expect(console.error).toHaveBeenCalled();
   });
 });

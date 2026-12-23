@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import * as z from "zod";
 
 import { ApiError, apiFetch } from "@/lib/api";
-import { setAuthCookie } from "@/lib/session";
+import { deleteAuthCookie, getAccessToken, setAuthCookie } from "@/lib/session";
 import { LoginSchema, RegisterSchema } from "@/lib/validation/auth";
 
 /** What an auth form shows after a failed submit (useActionState's state). */
@@ -109,6 +109,27 @@ export async function login(
 
   // Outside try/catch: redirect() works by throwing, and catch would swallow it
   redirect("/dashboard");
+}
+
+/**
+ * Log out and go to /login.
+ *
+ * The browser's cookie is what keeps the user logged in, so deleting it here
+ * is what logs them out. FastAPI is told too (it doesn't revoke tokens yet, but
+ * might later); if that call fails, the user is still logged out.
+ */
+export async function logout(): Promise<void> {
+  const accessToken = await getAccessToken();
+  if (accessToken) {
+    try {
+      await apiFetch("/auth/logout", { method: "POST", accessToken });
+    } catch (error) {
+      console.error("Logout API call failed:", error);
+    }
+  }
+
+  await deleteAuthCookie();
+  redirect("/login");
 }
 
 /** The email as typed, to refill the field; "" if it's missing. */
