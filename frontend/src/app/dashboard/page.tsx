@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { LogoutButton } from "@/components/logout-button";
 import { requireUser } from "@/lib/dal";
 
 export const metadata: Metadata = {
@@ -17,7 +18,7 @@ export default function DashboardPage() {
             Cardify
           </Link>
           {/* Reads the session cookie, so it must sit behind a Suspense boundary */}
-          <Suspense fallback={<div className="h-4 w-40 animate-pulse rounded bg-muted" />}>
+          <Suspense fallback={<div className="h-7 w-60 animate-pulse rounded bg-muted" />}>
             <CurrentUser />
           </Suspense>
         </div>
@@ -37,5 +38,10 @@ export default function DashboardPage() {
 // Protects the page: without a valid session, requireUser() redirects to /login
 async function CurrentUser() {
   const user = await requireUser();
-  return <span className="text-sm text-muted-foreground">{user.email}</span>;
+  return (
+    <div className="flex items-center gap-3">
+      <span className="text-sm text-muted-foreground">{user.email}</span>
+      <LogoutButton />
+    </div>
+  );
 }
