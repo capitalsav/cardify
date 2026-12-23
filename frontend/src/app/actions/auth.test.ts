@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { register } from "./auth";
+import { login, register } from "./auth";
 
 // As in dal.test.ts, only the edges are faked: cookies(), redirect() and the
 // network. The real validation, api.ts and session.ts run in between.
@@ -185,6 +185,110 @@ describe("register", () => {
     const secret = "my secret password";
 
     const state = await register(undefined, form({ email, password: secret }));
+
+    expect(state).toBeDefined();
+    expect(JSON.stringify(state)).not.toContain(secret);
+  });
+});
+
+describe("login", () => {
+  const INVALID_CREDENTIALS = () => jsonResponse({ detail: "Invalid email or password" }, 401);
+
+  it("logs in, sets the cookie and goes to /dashboard", async () => {
+    apiAnswers({ "/auth/login": LOGGED_IN });
+
+    await expect(login(undefined, form({ email: EMAIL, password: PASSWORD }))).rejects.toThrow(
+      "NEXT_REDIRECT /dashboard",
+    );
+
+    expect(apiCalls()).toEqual([{ path: "/auth/login", body: { email: EMAIL, password: PASSWORD } }]);
+    expect(cookieStore.set).toHaveBeenCalledWith(
+      "access_token",
+      "abc.def.ghi",
+      expect.objectContaining({ httpOnly: true, maxAge: 1800 }),
+    );
+    expect(redirect).toHaveBeenCalledExactlyOnceWith("/dashboard");
+  });
+
+  it("sends the email trimmed and lowercased", async () => {
+    apiAnswers({ "/auth/login": LOGGED_IN });
+
+    await login(undefined, form({ email: "  Anna@Example.COM ", password: PASSWORD })).catch(
+      () => {},
+    );
+
+    expect(apiCalls().map((call) => call.body.email)).toEqual([EMAIL]);
+  });
+
+  it("reports missing fields without calling the API", async () => {
+    const state = await login(undefined, new FormData());
+
+    expect(state).toEqual({
+      email: "",
+      fieldErrors: { email: ["Enter your email"], password: ["Enter your password"] },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("returns field errors for an invalid email and an empty password", async () => {
+    const state = await login(undefined, form({ email: "not-an-email", password: "" }));
+
+    expect(state).toEqual({
+      email: "not-an-email",
+      fieldErrors: {
+        email: ["Enter a valid email address"],
+        password: ["Enter your password"],
+      },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a password longer than the backend allows without calling the API", async () => {
+    const state = await login(undefined, form({ email: EMAIL, password: "x".repeat(129) }));
+
+    expect(state).toEqual({ email: EMAIL, fieldErrors: { password: ["Invalid email or password"] } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the API's message for the whole form on wrong credentials (401)", async () => {
+    apiAnswers({ "/auth/login": INVALID_CREDENTIALS });
+
+    const state = await login(undefined, form({ email: EMAIL, password: PASSWORD }));
+
+    expect(state).toEqual({ email: EMAIL, formError: "Invalid email or password" });
+    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+    // A wrong password is expected, not a server problem
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the API answers 500", () => jsonResponse({ detail: "Internal Server Error" }, 500)],
+    ["the API can't be reached", () => Promise.reject(new TypeError("fetch failed"))],
+    ["the login response has no cookie", () => jsonResponse({}, 200)],
+  ])("shows a generic error when %s", async (_case, answer) => {
+    apiAnswers({ "/auth/login": answer });
+
+    const state = await login(undefined, form({ email: EMAIL, password: PASSWORD }));
+
+    expect(state).toEqual({ email: EMAIL, formError: "Something went wrong. Please try again." });
+    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a validation error", "bad-email", null],
+    ["wrong credentials", EMAIL, INVALID_CREDENTIALS],
+    ["an API error", EMAIL, () => jsonResponse({}, 500)],
+  ])("never returns the password in the form state (%s)", async (_case, email, loginAnswer) => {
+    if (loginAnswer) {
+      apiAnswers({ "/auth/login": loginAnswer });
+    }
+    const secret = "my secret password";
+
+    const state = await login(undefined, form({ email, password: secret }));
 
     expect(state).toBeDefined();
     expect(JSON.stringify(state)).not.toContain(secret);

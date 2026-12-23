@@ -7,7 +7,7 @@ import * as z from "zod";
 
 import { ApiError, apiFetch } from "@/lib/api";
 import { setAuthCookie } from "@/lib/session";
-import { RegisterSchema } from "@/lib/validation/auth";
+import { LoginSchema, RegisterSchema } from "@/lib/validation/auth";
 
 /** What an auth form shows after a failed submit (useActionState's state). */
 export type AuthFormState =
@@ -37,8 +37,7 @@ export async function register(
   _previousState: AuthFormState,
   formData: FormData,
 ): Promise<AuthFormState> {
-  const submittedEmail = formData.get("email");
-  const email = typeof submittedEmail === "string" ? submittedEmail : "";
+  const email = submittedEmail(formData);
 
   // 1. Validate with the backend's rules, before calling the API
   const parsed = RegisterSchema.safeParse({
@@ -72,4 +71,48 @@ export async function register(
 
   // Outside try/catch: redirect() works by throwing, and catch would swallow it
   redirect(loggedIn ? "/dashboard" : "/login");
+}
+
+/**
+ * Log in and go to /dashboard.
+ *
+ * Steps: validate the form, POST /auth/login, copy the token cookie to the
+ * browser. A wrong email or password gets the backend's single message
+ * "Invalid email or password", which doesn't reveal which one was wrong.
+ */
+export async function login(
+  _previousState: AuthFormState,
+  formData: FormData,
+): Promise<AuthFormState> {
+  const email = submittedEmail(formData);
+
+  // 1. Validate, before calling the API
+  const parsed = LoginSchema.safeParse({
+    email: formData.get("email"),
+    password: formData.get("password"),
+  });
+  if (!parsed.success) {
+    return { email, fieldErrors: z.flattenError(parsed.error).fieldErrors };
+  }
+
+  // 2. Log in and copy the token cookie to the browser
+  try {
+    const response = await apiFetch("/auth/login", { method: "POST", json: parsed.data });
+    await setAuthCookie(response);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      return { email, formError: error.message };
+    }
+    console.error("Login failed:", error);
+    return { email, formError: GENERIC_ERROR };
+  }
+
+  // Outside try/catch: redirect() works by throwing, and catch would swallow it
+  redirect("/dashboard");
+}
+
+/** The email as typed, to refill the field; "" if it's missing. */
+function submittedEmail(formData: FormData): string {
+  const email = formData.get("email");
+  return typeof email === "string" ? email : "";
 }
