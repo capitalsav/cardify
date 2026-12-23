@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Brain, FileText, Sparkles, type LucideIcon } from "lucide-react";
 
+import { LogoutButton } from "@/components/logout-button";
 import { Button } from "@/components/ui/button";
 import { getCurrentUser } from "@/lib/dal";
 
@@ -73,23 +74,30 @@ export default function Home() {
 
 type LinkSize = "sm" | "lg";
 
-// "Go to dashboard" for logged-in visitors, log in / sign up for everyone else.
-// The header (size "sm") also shows the email, so it's clear who is logged in.
+// Log in / sign up for logged-out visitors. For logged-in ones: in the hero
+// (size "lg") a "Go to dashboard" button; in the header (size "sm") the email,
+// so it's clear who is logged in, a Dashboard link and Log out.
 async function AuthLinks({ size }: { size: LinkSize }) {
   // The home page must work even when the API is down: treat that as logged out
   const user = await getCurrentUser().catch(() => null);
   if (!user) {
     return <LoggedOutLinks size={size} />;
   }
-  return (
-    <>
-      {size === "sm" && (
-        // Hidden on narrow screens, where it would crowd the header
-        <span className="hidden text-sm text-muted-foreground sm:inline">{user.email}</span>
-      )}
-      <Button asChild size={size}>
+  if (size === "lg") {
+    return (
+      <Button asChild size="lg">
         <Link href="/dashboard">Go to dashboard</Link>
       </Button>
+    );
+  }
+  return (
+    <>
+      {/* Hidden on narrow screens, where it would crowd the header */}
+      <span className="hidden text-sm text-muted-foreground sm:inline">{user.email}</span>
+      <Button asChild size="sm" variant="ghost">
+        <Link href="/dashboard">Dashboard</Link>
+      </Button>
+      <LogoutButton />
     </>
   );
 }
