@@ -1,0 +1,37 @@
+{
+  "title": "Dachshund",
+  "content": {
+    "schema_version": 1,
+    "summary": "A short-legged, long-bodied hound bred in Germany to hunt badgers and other burrowing animals.",
+    "category": ["Animal", "Dog breed"],
+    "images": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/f/f4/MiniDachshund1_wb.jpg",
+        "alt": "A black and tan miniature dachshund",
+        "author": "Ellen Levy Finch",
+        "license": "CC BY-SA 3.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "source_url": "https://commons.wikimedia.org/wiki/File:MiniDachshund1_wb.jpg"
+      }
+    ],
+    "facts": [
+      { "label": "Origin", "value": { "type": "text", "text": "Germany" } },
+      { "label": "Weight (standard size)", "value": { "type": "range", "min": 7, "max": 15, "unit": "kg" } },
+      { "label": "Weight (miniature)", "value": { "type": "range", "max": 5, "unit": "kg" } },
+      { "label": "Lifespan", "value": { "type": "range", "min": 12, "max": 16, "unit": "years" } },
+      { "label": "Coat types", "value": { "type": "number", "number": 3 } },
+      { "label": "Coats", "value": { "type": "list", "items": ["Smooth", "Wirehaired", "Longhaired"] } },
+      { "label": "Common colors", "value": { "type": "list", "items": ["Red", "Black and tan", "Cream", "Chocolate and tan"] } }
+    ],
+    "sections": [
+      {
+        "title": "History",
+        "text": "The name means \"badger dog\" in German. The breed was developed in Germany over several centuries. Its short legs and narrow body let it follow badgers into their burrows."
+      },
+      {
+        "title": "Temperament",
+        "text": "Dachshunds are brave, curious and often stubborn. They tend to bark at strangers, which makes them good watchdogs despite their size."
+      }
+    ]
+  }
+}
