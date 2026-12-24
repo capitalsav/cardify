@@ -13,7 +13,10 @@ FULL_CONTENT = {
         {
             "url": "https://example.com/dachshund.jpg",
             "alt": "A dachshund on grass",
-            "source": "Example",
+            "author": "Jane Doe",
+            "license": "CC BY-SA 3.0",
+            "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+            "source_url": "https://example.com/photos/dachshund",
         }
     ],
     "facts": [
@@ -62,6 +65,15 @@ def test_only_version_and_summary_are_required():
 
 def test_text_is_trimmed():
     assert CardContent.model_validate(content(summary="  A dog. \n")).summary == "A dog."
+
+
+def test_image_credit_is_optional():
+    images = [{"url": "https://example.com/dog.jpg", "alt": "A dog"}]
+    image = CardContent.model_validate(content(images=images)).images[0]
+    assert image.author is None
+    assert image.license is None
+    assert image.license_url is None
+    assert image.source_url is None
 
 
 @pytest.mark.parametrize(
@@ -122,9 +134,11 @@ def test_unknown_key_inside_a_fact_is_rejected():
     assert error_types(data) == ["extra_forbidden"]
 
 
-def test_image_url_must_be_https():
-    images = [{"url": "http://example.com/dog.jpg", "alt": "A dog"}]
-    assert error_types(content(images=images)) == ["url_scheme"]
+@pytest.mark.parametrize("field", ["url", "license_url", "source_url"])
+def test_image_links_must_be_https(field):
+    image = {"url": "https://example.com/dog.jpg", "alt": "A dog"}
+    image[field] = "http://example.com/dog"
+    assert error_types(content(images=[image])) == ["url_scheme"]
 
 
 def test_too_many_images_are_rejected():

@@ -92,11 +92,18 @@ class Fact(StrictModel):
 
 
 class Image(StrictModel):
-    """An image on another website. Only its address is stored."""
+    """An image on another website. Only its address is stored.
+
+    The credit fields are optional because some images don't need them (e.g.
+    public domain). Licenses such as CC BY require showing them with the image.
+    """
 
     url: HttpsUrl
     alt: ShortText
-    source: ShortText | None = None
+    author: ShortText | None = None
+    license: ShortText | None = None  # e.g. "CC BY-SA 3.0"
+    license_url: HttpsUrl | None = None
+    source_url: HttpsUrl | None = None  # the page the image comes from
 
 
 class Section(StrictModel):
