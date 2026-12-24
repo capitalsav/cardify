@@ -1,0 +1,45 @@
+{
+  "title": "Lisbon",
+  "content": {
+    "schema_version": 1,
+    "summary": "The capital and largest city of Portugal, built on hills where the Tagus river meets the Atlantic Ocean.",
+    "category": ["Place", "City", "Capital city"],
+    "images": [
+      {
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b6/Alfama_trams_Lisbon_12_2016_9698.jpg/1280px-Alfama_trams_Lisbon_12_2016_9698.jpg",
+        "alt": "Trams at Largo das Portas do Sol in Alfama, Lisbon",
+        "author": "Mario Roberto Durán Ortiz",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Alfama_trams_Lisbon_12_2016_9698.jpg"
+      },
+      {
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/62/Tram_28_Lisbon_Portuguese.jpg/1280px-Tram_28_Lisbon_Portuguese.jpg",
+        "alt": "A line 28 tram on a street in Lisbon",
+        "author": "Volodymyr Vlasenko",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Tram_28_Lisbon_Portuguese.jpg"
+      }
+    ],
+    "facts": [
+      { "label": "Country", "value": { "type": "text", "text": "Portugal" } },
+      { "label": "Population (2021)", "value": { "type": "number", "number": 545796 } },
+      { "label": "Metropolitan area (2021)", "value": { "type": "number", "number": 2.9, "unit": "million people" } },
+      { "label": "Area", "value": { "type": "number", "number": 100.05, "unit": "km²" } },
+      { "label": "River", "value": { "type": "text", "text": "Tagus (Tejo)" } },
+      { "label": "Vasco da Gama Bridge", "value": { "type": "number", "number": 12, "unit": "km" } },
+      { "label": "World Heritage Sites", "value": { "type": "list", "items": ["Jerónimos Monastery", "Belém Tower"] } }
+    ],
+    "sections": [
+      {
+        "title": "History",
+        "text": "On 1 November 1755, an earthquake, followed by a tsunami and fires, destroyed much of the city and killed thousands of people.\n\nThe downtown area, Baixa, was then rebuilt with straight streets in a grid and a network of squares."
+      },
+      {
+        "title": "Landmarks",
+        "text": "The Jerónimos Monastery and Belém Tower were added to the UNESCO World Heritage List together in 1983. Construction of the monastery began in the early 1500s, after Vasco da Gama's voyage to India. Belém Tower survived the 1755 earthquake."
+      }
+    ]
+  }
+}
