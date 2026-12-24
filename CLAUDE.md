@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Cardify: a FastAPI backend (`backend/`) and a Next.js frontend (`frontend/`), run together with Docker Compose alongside Postgres. LLM integration (generating cards from text) is planned but not built yet.
+Cardify: a FastAPI backend (`backend/`) and a Next.js frontend (`frontend/`), run together with Docker Compose alongside Postgres. LLM integration (generating cards from a term the user types) is planned but not built yet; until then, cards come from demo JSON files.
 
 ## Commands
 
@@ -28,6 +28,9 @@ docker compose run --rm --user "$(id -u):$(id -g)" -v "$PWD/backend:/app" api py
 docker compose run --rm --user "$(id -u):$(id -g)" -v "$PWD/backend:/app" api alembic revision --autogenerate -m "message"
 docker compose run --rm -v "$PWD/backend:/app" api alembic upgrade head
 docker compose run --rm -v "$PWD/backend:/app" api alembic check   # models match the DB?
+
+# Demo cards: save backend/app/demo_cards/*.json for a registered user (skips titles they already have)
+docker compose run --rm -v "$PWD/backend:/app" api python -m app.load_demo_cards you@example.com
 ```
 
 `docker compose exec api ...` runs in the long-lived container, whose code is baked into the image: after adding a migration or code, it only sees the change after `docker compose up --build -d api`.
@@ -70,6 +73,9 @@ There is no backend linter or formatter configured.
   - `dal.ts`: `getCurrentUser()` (asks `GET /auth/me`, cached per render; 401 → null) and `requireUser()` (redirects to `/login`).
   - `validation/`: zod schemas mirroring the backend's rules.
   - `types/`: one module per API resource.
+  - `cards.ts`: `getCards()` and `getCard(id)`; both redirect to `/login` without a valid session, and `getCard` returns null for a missing card.
+  - `format-fact.ts`: turns a fact's value into text ("up to 5 kg").
+- `components/cards/`: `CardTile` (dashboard: photo, title, one category), `CardView` (full card on `/dashboard/cards/[id]`), `CardMessage` (pending, failed, loading) and `CardPhoto` (shows `/card-placeholder.svg` if a photo is missing or fails to load). Photos use `unoptimized`, because they can come from any website and `next/image` would otherwise need each one listed in `next.config.ts`.
 - `app/actions/auth.ts`: `register`, `login`, `logout` Server Actions. Forms use `useActionState`; the action returns the email (never the password) so the field can be refilled.
 - Cache Components is on: anything reading cookies (e.g. `getCurrentUser`) must sit inside `<Suspense>`, and `redirect()` must be called outside `try`.
 - `proxy.ts` (must live in `src/`) only does an optimistic check: no cookie on `/dashboard/*` → `/login`. It must never redirect away from `/login` or `/register` based on the cookie (an expired cookie would loop); those pages redirect real users via `RedirectIfLoggedIn`.
@@ -85,11 +91,22 @@ There is no backend linter or formatter configured.
 - Logout only deletes the browser cookie (attributes must match those set at login); tokens are not revoked server-side.
 - Since logout doesn't revoke tokens, a stolen cookie works until it expires. The frontend's logout still calls `POST /auth/logout` (best-effort) so server-side revocation can be added later without frontend changes.
 
+### Cards
+
+- Each card has one owner (`cards.owner_id`; deleting a user deletes their cards). The same term can have many cards.
+- `status` is `pending`, `ready` or `failed`. The row is meant to be created as `pending` before the LLM answers, so `title` and `content` are nullable. `error_code` holds only a short code; error details belong in the server logs.
+- `content` is JSONB, checked by `CardContent` in `schemas/card.py` before saving (save `model_dump(mode="json")`). Postgres doesn't check it. The title is only in its own column, never in `content`.
+- Fact labels are free text, but values must be one of four types: `text`, `number`, `range` (one end may be missing), `list`. A new type needs changes in `schemas/card.py`, `lib/types/card.ts` and `lib/format-fact.ts`.
+- The first image is the primary one. Images are links to other websites; check each license and fill in the credit fields, which the card page shows under the photo.
+- `GET /cards` and `GET /cards/{id}` return only the user's own cards. Someone else's card gives the same 404 as a missing one.
+- `GeneratedCard` (title + content) is the shape of a demo file, and later of the LLM's answer.
+
 ### Tests (`backend/tests/`)
 
 - `conftest.py` **forcibly overrides** `DATABASE_URL` (DB name + `_test`, e.g. `cardify_test`), `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES` and `COOKIE_SECURE=false` at import time, before anything imports `app`. Never import `app` at the top of `conftest.py`. It aborts if the DB name doesn't end in `_test`.
 - Fixtures: `test_database` (session scope) drops and recreates the test DB and runs `alembic upgrade head`, so migrations are tested too; `db_session` wraps each test in a transaction joined with `join_transaction_mode="create_savepoint"` and rolls it back, so `commit()` in app code is safe; `client` is a `TestClient` with `get_db` overridden to `db_session`.
 - Tests that don't request these fixtures never touch Postgres.
+- `test_load_demo_cards.py` reads the real files in `app/demo_cards/`, so a broken demo card fails the tests.
 
 ## Workflow
 

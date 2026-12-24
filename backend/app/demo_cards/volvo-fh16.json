@@ -1,0 +1,42 @@
+{
+  "title": "Volvo FH16",
+  "content": {
+    "schema_version": 1,
+    "summary": "A heavy truck made by the Swedish company Volvo Trucks. It is the most powerful version of the Volvo FH, which was launched in 1993.",
+    "category": ["Vehicle", "Truck", "Heavy truck"],
+    "images": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/2/23/Volvo_FH16_750_Globetrotter_XL_-_Mapima_-_Kysuck%C3%A9_Nov%C3%A9_Mesto%2C_SK.jpg",
+        "alt": "A Volvo FH16 750 Globetrotter XL truck",
+        "author": "Midnight Runner",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Volvo_FH16_750_Globetrotter_XL_-_Mapima_-_Kysuck%C3%A9_Nov%C3%A9_Mesto,_SK.jpg"
+      }
+    ],
+    "facts": [
+      { "label": "Manufacturer", "value": { "type": "text", "text": "Volvo Trucks" } },
+      { "label": "In production", "value": { "type": "range", "min": 1993 } },
+      { "label": "Engine", "value": { "type": "text", "text": "D17, inline six-cylinder, turbo" } },
+      { "label": "Displacement", "value": { "type": "number", "number": 17, "unit": "liters" } },
+      { "label": "Power", "value": { "type": "range", "min": 600, "max": 780, "unit": "hp" } },
+      { "label": "Torque", "value": { "type": "range", "max": 3800, "unit": "Nm" } },
+      { "label": "Power versions", "value": { "type": "list", "items": ["600 hp", "700 hp", "780 hp"] } },
+      { "label": "FH trucks sold by 2023", "value": { "type": "number", "number": 1400000 } }
+    ],
+    "sections": [
+      {
+        "title": "History",
+        "text": "Volvo launched the FH series in 1993, after seven years of development, to replace the F series. It came in two versions: the FH12 and the more powerful FH16. The FH range was named Truck of the Year 1994.\n\nIn 1995, Volvo added a driver airbag, which it describes as a first for heavy trucks."
+      },
+      {
+        "title": "Engine",
+        "text": "The D17 engine was introduced in 2024. The strongest version has 780 hp and 3800 Nm of torque. It is meant for very heavy work, such as hauling timber or oversized loads."
+      },
+      {
+        "title": "About the photo",
+        "text": "The photo was taken in 2017 and shows the earlier 750 hp model."
+      }
+    ]
+  }
+}

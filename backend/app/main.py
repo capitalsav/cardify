@@ -7,10 +7,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.routers import auth
+from app.routers import auth, cards
 
 app = FastAPI(title="Cardify API")
 app.include_router(auth.router)
+app.include_router(cards.router)
 
 
 @app.get("/health")

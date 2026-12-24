@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { CardTile } from "@/components/cards/card-tile";
 import { LogoutButton } from "@/components/logout-button";
+import { getCards } from "@/lib/cards";
 import { requireUser } from "@/lib/dal";
 
 export const metadata: Metadata = {
@@ -24,12 +26,12 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      {/* Static: no user data here, so it prerenders and shows instantly */}
       <main className="mx-auto max-w-4xl px-4 py-8">
-        <h1 className="text-2xl font-semibold tracking-tight">Your flashcards</h1>
-        <p className="mt-2 text-muted-foreground">
-          Nothing here yet. Generating cards from text is coming soon.
-        </p>
+        <h1 className="text-2xl font-semibold tracking-tight">Your cards</h1>
+        {/* Reads the session cookie, so it must sit behind a Suspense boundary */}
+        <Suspense fallback={<p className="mt-2 text-muted-foreground">Loading your cards…</p>}>
+          <CardList />
+        </Suspense>
       </main>
     </div>
   );
@@ -43,5 +45,27 @@ async function CurrentUser() {
       <span className="text-sm text-muted-foreground">{user.email}</span>
       <LogoutButton />
     </div>
+  );
+}
+
+async function CardList() {
+  const cards = await getCards();
+
+  if (cards.length === 0) {
+    return (
+      <p className="mt-2 text-muted-foreground">
+        Nothing here yet. Generating cards is coming soon.
+      </p>
+    );
+  }
+
+  return (
+    <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {cards.map((card) => (
+        <li key={card.id} className="grid">
+          <CardTile card={card} />
+        </li>
+      ))}
+    </ul>
   );
 }
