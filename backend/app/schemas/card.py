@@ -1,5 +1,6 @@
-"""The card content format: what may be stored in cards.content."""
+"""The card content format (what may be stored in cards.content) and API responses."""
 
+from datetime import datetime
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -133,3 +134,21 @@ class GeneratedCard(StrictModel):
 
     title: ShortText
     content: CardContent
+
+
+# ---- API responses ----
+
+
+class CardRead(BaseModel):
+    """A card as returned by the API."""
+
+    # Lets FastAPI build this schema directly from a Card model object
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    query: str
+    status: Literal["pending", "ready", "failed"]
+    error_code: str | None
+    title: str | None
+    content: CardContent | None
+    created_at: datetime
