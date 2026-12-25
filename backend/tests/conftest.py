@@ -51,6 +51,9 @@ os.environ["SECRET_KEY"] = "test-secret-key-only-for-automated-tests-0123456789a
 os.environ["ACCESS_TOKEN_EXPIRE_MINUTES"] = "30"
 # The test client uses plain http://, where a Secure cookie wouldn't be sent back
 os.environ["COOKIE_SECURE"] = "false"
+# A fake model and key, so tests can never spend real LLM credits
+os.environ["LLM_MODEL"] = "openai/test-model"
+os.environ["OPENAI_API_KEY"] = "test-openai-key"
 
 # Safety guard: never let tests touch a database that isn't a test database.
 _test_db_name = make_url(os.environ["DATABASE_URL"]).database
