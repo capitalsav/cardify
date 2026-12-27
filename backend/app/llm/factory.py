@@ -4,9 +4,10 @@ from collections.abc import Callable
 
 from app.config import settings
 from app.llm.base import LLMNotConfigured, LLMProvider, T
+from app.llm.openai import OpenAIProvider
 
 # To add a provider: write its module, then add it here.
-PROVIDERS: dict[str, Callable[[], LLMProvider]] = {}
+PROVIDERS: dict[str, Callable[[], LLMProvider]] = {"openai": OpenAIProvider}
 
 
 def generate(
