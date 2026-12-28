@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Cardify: a FastAPI backend (`backend/`) and a Next.js frontend (`frontend/`), run together with Docker Compose alongside Postgres. LLM integration (generating cards from a term the user types) is planned but not built yet; until then, cards come from demo JSON files.
+Cardify: a FastAPI backend (`backend/`) and a Next.js frontend (`frontend/`), run together with Docker Compose alongside Postgres. The LLM layer (`backend/app/llm/`) is built, but generating cards from a term the user types is not; until then, cards come from demo JSON files.
 
 ## Commands
 
-Everything runs through Docker Compose from the repo root. `docker compose` reads `.env` (copy from `.env.example`); it needs `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES`.
+Everything runs through Docker Compose from the repo root. `docker compose` reads `.env` (copy from `.env.example`); it needs `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES`. `LLM_MODEL` and `OPENAI_API_KEY` are optional: without a key, everything except LLM calls works.
 
 ```bash
 docker compose up --build -d          # web :3000, api :8000, db (internal only)
@@ -31,6 +31,9 @@ docker compose run --rm -v "$PWD/backend:/app" api alembic check   # models matc
 
 # Demo cards: save backend/app/demo_cards/*.json for a registered user (skips titles they already have)
 docker compose run --rm -v "$PWD/backend:/app" api python -m app.load_demo_cards you@example.com
+
+# LLM: send one small real request to check the key and model (costs a fraction of a cent)
+docker compose run --rm -v "$PWD/backend:/app" api python -m app.check_llm
 ```
 
 `docker compose exec api ...` runs in the long-lived container, whose code is baked into the image: after adding a migration or code, it only sees the change after `docker compose up --build -d api`.
@@ -63,6 +66,10 @@ There is no backend linter or formatter configured.
 - `dependencies.py`: shared FastAPI dependencies. `DbSession` and `CurrentUser`; add `user: CurrentUser` to an endpoint to require login.
 - `routers/`: one `APIRouter` per area, mounted in `main.py`.
 - `security.py`: Argon2 hashing (pwdlib) and HS256 JWTs (PyJWT).
+- `llm/`: text generation that isn't tied to one provider. Call `generate()` from `llm/factory.py` with a Pydantic `schema`; it returns a checked object or raises an `LLMError`, whose `code` is safe to store.
+  - Models are named `provider/model` (e.g. `openai/gpt-6-luna`). `LLM_MODEL` is the default; a call can pass another.
+  - Each provider has one module and turns its own errors into those in `base.py`. Nothing outside that module may import the provider's library.
+  - To add a provider: add its key to `config.py`, `docker-compose.yml` and `.env.example`, write its module, and register it in `PROVIDERS`.
 
 ### Frontend (`frontend/src/`)
 
@@ -107,6 +114,7 @@ There is no backend linter or formatter configured.
 - Fixtures: `test_database` (session scope) drops and recreates the test DB and runs `alembic upgrade head`, so migrations are tested too; `db_session` wraps each test in a transaction joined with `join_transaction_mode="create_savepoint"` and rolls it back, so `commit()` in app code is safe; `client` is a `TestClient` with `get_db` overridden to `db_session`.
 - Tests that don't request these fixtures never touch Postgres.
 - `test_load_demo_cards.py` reads the real files in `app/demo_cards/`, so a broken demo card fails the tests.
+- `conftest.py` also sets a fake LLM model and key. Tests must never call a real provider: `test_llm_openai.py` runs the real library with a fake network (`httpx2.MockTransport`).
 
 ## Workflow
 
